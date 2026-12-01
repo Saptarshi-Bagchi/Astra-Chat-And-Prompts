@@ -59,7 +59,7 @@ export const listMessages = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: rows, error } = await context.supabase
       .from("messages")
-      .select("id, role, content, created_at")
+      .select("id, role, content, citations, created_at")
       .eq("thread_id", data.threadId)
       .order("created_at", { ascending: true })
       .limit(500);

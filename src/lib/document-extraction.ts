@@ -14,7 +14,8 @@ export async function extractDocumentSections(file: File): Promise<DocumentSecti
 
   if (extension === ".pdf") {
     GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-    const document = await getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const loadingTask = getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    const document = await loadingTask.promise;
     try {
       sections = [];
       for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
@@ -26,7 +27,7 @@ export async function extractDocumentSections(file: File): Promise<DocumentSecti
         sections.push({ content: text, metadata: { page: pageNumber } });
       }
     } finally {
-      await document.destroy();
+      await loadingTask.destroy();
     }
   } else if (extension === ".docx") {
     const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });

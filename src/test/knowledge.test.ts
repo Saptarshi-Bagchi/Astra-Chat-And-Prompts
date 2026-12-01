@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { chunkDocumentSections, isSupportedDocument, normalizeDocumentText } from "@/lib/knowledge";
+import {
+  chunkDocumentSections,
+  isSupportedDocument,
+  normalizeDocumentText,
+  serializeEmbeddingVector,
+} from "@/lib/knowledge";
 
 describe("document validation", () => {
   it.each(["report.pdf", "notes.txt", "guide.md", "letter.docx", "data.xlsx"])(
@@ -24,8 +29,16 @@ describe("document chunking", () => {
       5
     );
     expect(chunks.length).toBeGreaterThan(1);
-    expect(chunks.every((chunk) => chunk.metadata.page === 4)).toBe(true);
+    expect(chunks.every((chunk) => chunk.metadata["page"] === 4)).toBe(true);
     expect(chunks.map((chunk) => chunk.chunkOrder)).toEqual(chunks.map((_, index) => index));
-    expect(chunks.map((chunk) => chunk.content).join(" ")).toContain("alpha beta gamma delta epsilon zeta");
+    const sourceWords = "alpha beta gamma delta epsilon zeta".split(" ");
+    expect(sourceWords.every((word) => chunks.some((chunk) => chunk.content.split(" ").includes(word)))).toBe(true);
+  });
+});
+
+describe("embedding vectors", () => {
+  it("serializes exactly 768 finite numbers for the knowledge search index", () => {
+    expect(() => serializeEmbeddingVector(Array(768).fill(0))).not.toThrow();
+    expect(() => serializeEmbeddingVector(Array(767).fill(0))).toThrow();
   });
 });

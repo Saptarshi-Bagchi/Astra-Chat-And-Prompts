@@ -8,7 +8,8 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
-import { RotateCcwIcon } from "lucide-react";
+import { FileText, PaperclipIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 import { listMessages, listThreads } from "@/lib/chat.functions";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -25,15 +26,18 @@ import {
 } from "@/components/ai-elements/message";
 import {
   PromptInput,
+  PromptInputHeader,
   PromptInputTextarea,
   PromptInputSubmit,
   PromptInputFooter,
   PromptInputButton,
+  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { TemplatesDialog } from "@/components/chat/templates-dialog";
 import { Button } from "@/components/ui/button";
 import logoUrl from "@/assets/astra-logo.png";
+import { MAX_DOCUMENT_BYTES } from "@/lib/knowledge";
 
 type Status = "idle" | "submitted" | "streaming" | "error";
 
@@ -41,6 +45,35 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  citations: ChatCitation[];
+}
+
+interface ChatCitation {
+  citationNumber: number;
+  sourceId: string;
+  fileName: string;
+  location: string;
+}
+
+function parseCitations(value: unknown): ChatCitation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    const citationNumber = record["citationNumber"];
+    const sourceId = record["sourceId"];
+    const fileName = record["fileName"];
+    const location = record["location"];
+    if (
+      typeof citationNumber !== "number" ||
+      typeof sourceId !== "string" ||
+      typeof fileName !== "string" ||
+      typeof location !== "string"
+    ) {
+      return [];
+    }
+    return [{ citationNumber, sourceId, fileName, location }];
+  });
 }
 
 const SUGGESTIONS = [
@@ -78,6 +111,7 @@ export function ChatView({ threadId }: { threadId: string | null }) {
           id: m.id,
           role: m.role as "user" | "assistant",
           content: m.content,
+          citations: parseCitations(m.citations),
         }))
       );
     }
@@ -136,7 +170,7 @@ export function ChatView({ threadId }: { threadId: string | null }) {
               setStatus("streaming");
               setMessages((m) => [
                 ...m,
-                { id: "tmp-assistant", role: "assistant", content: "" },
+                { id: "tmp-assistant", role: "assistant", content: "", citations: [] },
               ]);
             }
             setStreamed((s) => s + (event["text"] as string));
@@ -160,7 +194,7 @@ export function ChatView({ threadId }: { threadId: string | null }) {
       setStreamed("");
       setMessages((m) => [
         ...m,
-        { id: `tmp-user-${Date.now()}`, role: "user", content },
+          { id: `tmp-user-${Date.now()}`, role: "user", content, citations: [] },
       ]);
       lastSentRef.current = { content, threadId };
       try {
@@ -210,12 +244,37 @@ export function ChatView({ threadId }: { threadId: string | null }) {
   function handleSubmit(
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>
-  ) {
+  ): Promise<void> {
     event.preventDefault();
     const text = (message.text ?? "").trim() || input.trim();
-    if (!text) return;
-    setInput("");
-    void send(text);
+    if (!text && message.files.length === 0) return Promise.resolve();
+
+    const submit = async () => {
+      if (message.files.length > 0) {
+        setStatus("submitted");
+        try {
+          const { filePartToFile, ingestKnowledgeFile } = await import(
+            "@/lib/knowledge-client"
+          );
+          for (const part of message.files) {
+            await ingestKnowledgeFile(await filePartToFile(part));
+          }
+        } catch (uploadError) {
+          setStatus("idle");
+          const messageText = uploadError instanceof Error
+            ? uploadError.message
+            : "The document could not be uploaded.";
+          toast.error(messageText);
+          throw uploadError;
+        }
+      }
+
+      const content = text || "Please summarize the attached document.";
+      setInput("");
+      await send(content);
+    };
+
+    return submit();
   }
 
   const busy = status === "submitted" || status === "streaming";
@@ -278,6 +337,20 @@ export function ChatView({ threadId }: { threadId: string | null }) {
                   <MessageResponse>{m.content}</MessageResponse>
                 )}
               </MessageContent>
+              {m.role === "assistant" && m.citations.some((citation) =>
+                m.content.includes(`[${citation.citationNumber}]`)
+              ) ? (
+                <div className="flex flex-wrap gap-2 px-4 pt-1">
+                  {m.citations.filter((citation) =>
+                    m.content.includes(`[${citation.citationNumber}]`)
+                  ).map((citation) => (
+                    <CitationButton
+                      key={`${m.id}-${citation.citationNumber}`}
+                      citation={citation}
+                    />
+                  ))}
+                </div>
+              ) : null}
               {m.role === "assistant" && m.id !== "tmp-assistant" && m.content && (
                 <div className="opacity-0 transition-opacity group-hover:opacity-100">
                   <MessageAction
@@ -332,7 +405,16 @@ export function ChatView({ threadId }: { threadId: string | null }) {
 
       <div className="border-t border-border bg-background px-4 py-4">
         <div className="mx-auto w-full max-w-3xl">
-          <PromptInput onSubmit={handleSubmit} className="rounded-2xl border border-border shadow-sm">
+          <PromptInput
+            accept=".pdf,.txt,.md,.docx,.xlsx,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            multiple
+            maxFiles={5}
+            maxFileSize={MAX_DOCUMENT_BYTES}
+            onError={(uploadError) => toast.error(uploadError.message)}
+            onSubmit={handleSubmit}
+            className="rounded-2xl border border-border shadow-sm"
+          >
+            <AttachmentChips />
             <PromptInputTextarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -340,12 +422,15 @@ export function ChatView({ threadId }: { threadId: string | null }) {
               className="min-h-14"
             />
             <PromptInputFooter className="items-center justify-between">
-              <TemplatesDialog
-                onSelect={(body) => setInput((prev) => (prev ? `${prev}\n\n${body}` : body))}
-              />
-              <PromptInputSubmit
+              <div className="flex min-w-0 items-center gap-1">
+                <TemplatesDialog
+                  onSelect={(body) => setInput((prev) => (prev ? `${prev}\n\n${body}` : body))}
+                />
+                <AttachmentButton disabled={busy} />
+              </div>
+              <ChatSubmitButton
                 status={busy ? status : "ready"}
-                disabled={!input.trim() || busy}
+                canSendText={Boolean(input.trim())}
                 onStop={() => abortRef.current?.abort()}
               />
             </PromptInputFooter>
@@ -353,6 +438,113 @@ export function ChatView({ threadId }: { threadId: string | null }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function AttachmentChips() {
+  const attachments = usePromptInputAttachments();
+  if (attachments.files.length === 0) return null;
+
+  return (
+    <PromptInputHeader className="gap-2 px-3 py-2">
+      {attachments.files.map((file) => (
+        <span
+          key={file.id}
+          className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted px-2 py-1 text-xs"
+        >
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="max-w-48 truncate" title={file.filename ?? "Document"}>
+            {file.filename ?? "Document"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-5 shrink-0"
+            aria-label={`Remove ${file.filename ?? "document"}`}
+            onClick={() => attachments.remove(file.id)}
+          >
+            <XIcon className="size-3" />
+          </Button>
+        </span>
+      ))}
+    </PromptInputHeader>
+  );
+}
+
+function AttachmentButton({ disabled }: { disabled: boolean }) {
+  const attachments = usePromptInputAttachments();
+  return (
+    <PromptInputButton
+      aria-label="Attach documents"
+      tooltip="Attach documents"
+      disabled={disabled}
+      onClick={attachments.openFileDialog}
+    >
+      <PaperclipIcon className="size-4" />
+    </PromptInputButton>
+  );
+}
+
+function ChatSubmitButton({
+  status,
+  canSendText,
+  onStop,
+}: {
+  status: "ready" | "submitted" | "streaming" | "error";
+  canSendText: boolean;
+  onStop: () => void;
+}) {
+  const attachments = usePromptInputAttachments();
+  return (
+    <PromptInputSubmit
+      status={status}
+      disabled={!canSendText && attachments.files.length === 0}
+      onStop={onStop}
+    />
+  );
+}
+
+function CitationButton({ citation }: { citation: ChatCitation }) {
+  const openCitation = async () => {
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) {
+      toast.error("Allow pop-ups to open this source document.");
+      return;
+    }
+    popup.opener = null;
+
+    try {
+      const { data: source, error: sourceError } = await supabase
+        .from("knowledge_sources")
+        .select("storage_path")
+        .eq("id", citation.sourceId)
+        .single();
+      if (sourceError || !source) throw new Error("This source is no longer available.");
+
+      const { data: signedFile, error: signedError } = await supabase.storage
+        .from("astra-knowledge")
+        .createSignedUrl(source.storage_path, 3600);
+      if (signedError || !signedFile) throw new Error("The source document could not be opened.");
+      popup.location.href = signedFile.signedUrl;
+    } catch (error) {
+      popup.close();
+      toast.error(error instanceof Error ? error.message : "The source document could not be opened.");
+    }
+  };
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="max-w-full gap-1.5"
+      title={`${citation.fileName} · ${citation.location}`}
+      onClick={() => void openCitation()}
+    >
+      <FileText className="size-3.5 shrink-0" />
+      <span className="truncate">[{citation.citationNumber}] {citation.fileName} · {citation.location}</span>
+    </Button>
   );
 }
 

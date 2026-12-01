@@ -12,6 +12,18 @@ export interface KnowledgeChunkDraft {
 export const SUPPORTED_DOCUMENT_EXTENSIONS = [".pdf", ".txt", ".md", ".docx", ".xlsx"] as const;
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_EXTRACTED_CHARACTERS = 500_000;
+export const KNOWLEDGE_EMBEDDING_DIMENSIONS = 768;
+
+export function serializeEmbeddingVector(value: unknown) {
+  if (
+    !Array.isArray(value) ||
+    value.length !== KNOWLEDGE_EMBEDDING_DIMENSIONS ||
+    !value.every((item) => typeof item === "number" && Number.isFinite(item))
+  ) {
+    throw new Error(`Embeddings must contain ${KNOWLEDGE_EMBEDDING_DIMENSIONS} finite numbers.`);
+  }
+  return `[${value.join(",")}]`;
+}
 
 export function isSupportedDocument(file: Pick<File, "name" | "type" | "size">) {
   const extension = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
@@ -50,6 +62,10 @@ export function chunkDocumentSections(
       if (end < text.length) {
         const boundary = text.lastIndexOf(" ", end);
         if (boundary > start + Math.floor(maxCharacters * 0.65)) end = boundary;
+        else {
+          const nextBoundary = text.indexOf(" ", end);
+          if (nextBoundary >= 0) end = nextBoundary;
+        }
       }
 
       const content = text.slice(start, end).trim();
@@ -63,8 +79,8 @@ export function chunkDocumentSections(
       if (end >= text.length) break;
 
       const nextStart = Math.max(start + 1, end - overlapCharacters);
-      const wordBoundary = text.indexOf(" ", nextStart);
-      start = wordBoundary >= 0 && wordBoundary < end ? wordBoundary + 1 : nextStart;
+      const previousBoundary = text.lastIndexOf(" ", nextStart);
+      start = previousBoundary >= start ? previousBoundary + 1 : nextStart;
     }
   }
 

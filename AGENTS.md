@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## API architecture
+
+- Keep application HTTP endpoints in TanStack `src/routes/api/**` and use `src/lib/api-auth.ts` for user-scoped access so RLS stays active and credentials remain server-only.

@@ -38,7 +38,8 @@ export async function ingestKnowledgeFile(
   if (!userId) throw new Error("Sign in again to upload documents.");
 
   const sourceId = existing?.id ?? crypto.randomUUID();
-  const storagePath = existing?.storagePath ?? `${userId}/${sourceId}/${file.name.replaceAll("/", "_")}`;
+  const safeFileName = file.name.replaceAll(/[\\/]/g, "_");
+  const storagePath = existing?.storagePath ?? `${userId}/${sourceId}/${safeFileName}`;
   const contentType = contentTypeFor(file);
 
   if (!existing) {
@@ -68,6 +69,7 @@ export async function ingestKnowledgeFile(
   } catch (error) {
     if (!existing) {
       await supabase.storage.from("astra-knowledge").remove([storagePath]);
+      await supabase.from("knowledge_sources").delete().eq("id", sourceId);
     }
     throw error;
   }

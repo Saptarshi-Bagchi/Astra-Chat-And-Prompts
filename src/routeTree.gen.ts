@@ -15,6 +15,7 @@ import { Route as AuthenticatedAppRouteRouteImport } from './routes/_authenticat
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app/index'
 import { Route as AuthenticatedAppThreadIdRouteImport } from './routes/_authenticated/app/$threadId'
+import { Route as ApiKnowledgeIngestRouteImport } from './routes/api/knowledge/ingest'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,18 +47,25 @@ const AuthenticatedAppThreadIdRoute =
     path: '/$threadId',
     getParentRoute: () => AuthenticatedAppRouteRoute,
   } as any)
+const ApiKnowledgeIngestRoute = ApiKnowledgeIngestRouteImport.update({
+  id: '/api/knowledge/ingest',
+  path: '/api/knowledge/ingest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AuthenticatedAppRouteRouteWithChildren
   '/api/chat': typeof ApiChatRoute
   '/app/$threadId': typeof AuthenticatedAppThreadIdRoute
+  '/api/knowledge/ingest': typeof ApiKnowledgeIngestRoute
   '/app/': typeof AuthenticatedAppIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/app/$threadId': typeof AuthenticatedAppThreadIdRoute
+  '/api/knowledge/ingest': typeof ApiKnowledgeIngestRoute
   '/app': typeof AuthenticatedAppIndexRoute
 }
 export interface FileRoutesById {
@@ -67,13 +75,20 @@ export interface FileRoutesById {
   '/_authenticated/app': typeof AuthenticatedAppRouteRouteWithChildren
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/app/$threadId': typeof AuthenticatedAppThreadIdRoute
+  '/api/knowledge/ingest': typeof ApiKnowledgeIngestRoute
   '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/app' | '/api/chat' | '/app/$threadId' | '/app/'
+  fullPaths:
+    | '/'
+    | '/app'
+    | '/api/chat'
+    | '/app/$threadId'
+    | '/api/knowledge/ingest'
+    | '/app/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/chat' | '/app/$threadId' | '/app'
+  to: '/' | '/api/chat' | '/app/$threadId' | '/api/knowledge/ingest' | '/app'
   id:
     | '__root__'
     | '/'
@@ -81,6 +96,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app'
     | '/api/chat'
     | '/_authenticated/app/$threadId'
+    | '/api/knowledge/ingest'
     | '/_authenticated/app/'
   fileRoutesById: FileRoutesById
 }
@@ -88,6 +104,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
+  ApiKnowledgeIngestRoute: typeof ApiKnowledgeIngestRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -134,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppThreadIdRouteImport
       parentRoute: typeof AuthenticatedAppRouteRoute
     }
+    '/api/knowledge/ingest': {
+      id: '/api/knowledge/ingest'
+      path: '/api/knowledge/ingest'
+      fullPath: '/api/knowledge/ingest'
+      preLoaderRoute: typeof ApiKnowledgeIngestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -167,6 +191,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   ApiChatRoute: ApiChatRoute,
+  ApiKnowledgeIngestRoute: ApiKnowledgeIngestRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
